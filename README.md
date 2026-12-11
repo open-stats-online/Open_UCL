@@ -1,12 +1,5 @@
 # Open UCL
 
-## Quick Word Up Front
-Going forward we will use the GitHub repo as the “Hub” for updates, changes to OpenUCL 
-and notifications etc. We are very keen to make this a collaborative project and while not 
-everyone wants to bother with contributing code, ideas for new features are just as good. 
-We would encourage you to use the follow button in the OpenUCL repo or even better use the 
-discussion board which we have now made available. 
-
 ## 1 Overview
 Open UCL is a free online tool developed to provide a concise statistical summary of 
 analytical data sets for contaminated land assessment and remediation projects. However, 

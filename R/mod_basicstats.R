@@ -2,125 +2,158 @@
 # R/mod_basicstats.R
 #
 # "Basic Stats and UCL" tab. Upload a data file, review it, calculate
-# descriptive statistics, normality tests and 95% UCLs, and generate a
-# PDF report (via UCLReportRev9.Rmd).
+# descriptive statistics, normality tests and UCLs, and generate a
+# PDF report (via UCLReportRev10.Rmd).
 #
 # This is a self-contained Shiny module: mod_basicstats_ui() builds this
-# tab's UI, mod_basicstats_server() runs this tab's logic, 
+# tab's UI, mod_basicstats_server() runs this tab's logic,
 # they are wired together in app.R with a single shared id ("basicstats").
+#
+# Shared helpers used here (in global.R): read_data_file(), looks_numeric(),
+# convert_nd(), count_unreadable(), safe_geomean(), sw_test(),
+# display_round(), Land_HUCL(), Zou_UCL(), raincloud_box(), hist_density()
+# and stat_groups (which statistics go in which table).
 
 # UI ----------------------------------------------------------------------
 mod_basicstats_ui <- function(id) {
   ns <- NS(id)
 
-  fluidRow(
-    tabBox(
-      width = 12,
-      id = ns("tabset_basicstats"),
+  # navset_card_tab() (bslib) replaces shinydashboard fluidRow(tabBox(...))
+  navset_card_tab(
+    id = ns("tabset_basicstats"),
 
-      # Tabpanel 1: FILE INPUT, OPTIONS SELECTION AND OUTPUT DISPLAY
-      tabPanel("Basic Stats and UCL", {
-        sidebarLayout(
-          sidebarPanel(
-            textInput(
-              ns("title"),
-              HTML('<font size = "3"><b>Enter a title in box below:</b></font>'),
-              value = "eg: Natural Soil Data"
-            ),
-            HTML('<font size = "3"><b>Data Upload : </b></font>'),
-
-            HTML('<br>Data file must be excel (xls or xlsx), comma separated value (csv) or open document spreadsheet (.ods).
-              <br>Less than symbols are ok. ND is not.<br>The expected layout is:<p>
-              <i>First Row:</i> Column headings/labels. eg: As, Hg, PAH <br>
-              <i>Subsequent Rows:</i> Values. eg: 2.05, 1.10, <0.5 </p>'),
-
-            fileInput(ns("file1"), "", accept = c(".xlsx", ".xls", ".csv", ".ods")),
-
-            HTML('<font size = "3"><b>Non Detect : </b></font>'),
-            br(),
-            HTML("How do you want to treat non-detect results (choose one only)"),
-            radioButtons(
-              ns("btn1"),
-              "",
-              c(
-                "Assume zero" = "zero",
-                "Half of Detection Limit" = "half",
-                "Detection Limit Value" = "same"
-              ),
-              selected = "same"
-            ),
-            br(),
-
-            # Slider for confidence interval
-            HTML('<font size = "3"><b>Confidence Level : </b></font>'),
-            br(),
-            HTML("Select the desired level of confidence for UCL calculations. This does not affect the displayed values for the critical value of t, MOE or Z value calculations. These remain at alpha=0.05"),
-            sliderInput(ns("confidence"), "",
-              min = 50, max = 99,
-              value = 95
-            ),
-            br(),
-            HTML('<font size = "3"><b>Select Sample Group : </b></font>'),
-            uiOutput(ns("dropdown1")),
-
-            actionButton(ns("go"), "Apply & Calculate"),
-            br(),
-            br(),
-
-            # Optional guideline value - used for the Box & Whisker guideline line
-            # and the UCL Support Data checks. Applied when "Apply & Calculate" is pressed.
-            HTML('<font size = "3"><b>Nominated Guideline Value : </b></font>'),
-            br(),
-            HTML("Optional. Enter a guideline value (same units as your data) and press Apply & Calculate."),
-            numericInput(ns("guideline"), "", value = NA, min = 0),
-
-            # Optional UCL reference lines on the raw data Box & Whisker plot.
-            # Drawn as dark blue dashed lines; updates as soon as boxes are ticked
-            # (after Apply & Calculate has been run at least once).
-            HTML("Optional. Tick to draw UCL value(s) on the Box & Whisker plot (dark blue dashed line)."),
-            checkboxGroupInput(
-              ns("ucl_lines"),
-              "",
-              choices = c(
-                "Students t UCL" = "Students t UCL",
-                "Lands HUCL" = "Lands HUCL",
-                "Zou UCL" = "Zou UCL",
-                "Tchebichef (Chebyshev) UCL" = "Tchebichef (Chebyshev) UCL"
-              ),
-              selected = character(0)
-            ),
-            br(),
-
-            HTML('<font size = "3"><b>Data Review Panel: </b></font>'),
-            withSpinner(dataTableOutput(ns("contents")))
+    # Tabpanel 1: FILE INPUT, OPTIONS SELECTION AND OUTPUT DISPLAY
+    nav_panel("Basic Stats and UCL", {
+      sidebarLayout(
+        sidebarPanel(
+          textInput(
+            ns("title"),
+            tags$b("Enter a title in box below:"),
+            value = "",
+            placeholder = "eg: Natural Soil Data"
           ),
+          tags$b("Data Upload : "),
 
-          mainPanel(
-            span(textOutput(ns("title")), style = "font-weight:bold;font-size:20px;text-align: left"),
-            div(textOutput(ns("value")), style = "color:red;font-weight:bold;font-size:20px;text-align: left"),
-            fluidRow(
-              column(6, htmlOutput(ns("column1"))),
-              column(6, htmlOutput(ns("column2")))
+          HTML('<br>Data file must be excel (xls or xlsx), comma separated value (csv) or open document spreadsheet (.ods).
+            <br>Less than symbols are ok. ND is not.<br>The expected layout is:<p>
+            <i>First Row:</i> Column headings/labels. eg: As, Hg, PAH <br>
+            <i>Subsequent Rows:</i> Values. eg: 2.05, 1.10, <0.5 </p>'),
+
+          fileInput(ns("file1"), "", accept = c(".xlsx", ".xls", ".csv", ".ods")),
+
+          # Analyte columns: ticked = used. Columns that do not look like
+          # numbers (e.g. a Sample ID column) start unticked.
+          uiOutput(ns("columns_ui")),
+
+          tags$b("Non Detect : "),
+          br(),
+          "How do you want to treat non-detect results (choose one only)",
+          radioButtons(
+            ns("btn1"),
+            "",
+            c(
+              "Assume zero" = "zero",
+              "Half of Detection Limit" = "half",
+              "Detection Limit Value" = "same"
             ),
-            br(),
-            withSpinner(plotOutput(ns("qq_plot"), height = "1000px")),
-            uiOutput(ns("btn2")),
-            uiOutput(ns("click1"))
-          )
+            selected = "same"
+          ),
+          br(),
+
+          # Slider for confidence interval
+          tags$b("Confidence Level : "),
+          br(),
+          "Select the desired level of confidence for UCL calculations. This does not affect the displayed values for the critical value of t, MOE or Z value calculations. These remain at alpha=0.05",
+          sliderInput(ns("confidence"), "",
+            min = 50, max = 99,
+            value = 95
+          ),
+          br(),
+          tags$b("Select Sample Group : "),
+          uiOutput(ns("dropdown1")),
+
+          actionButton(ns("go"), "Apply & Calculate"),
+          br(),
+          br(),
+
+          # Optional guideline value - used for the Box & Whisker guideline line
+          # and the UCL Support Data checks. Applied when "Apply & Calculate" is pressed.
+          tags$b("Nominated Guideline Value : "),
+          br(),
+          "Optional. Enter a guideline value (same units as your data) and press Apply & Calculate.",
+          numericInput(ns("guideline"), "", value = NA, min = 0),
+
+          # Optional UCL reference lines on the Box & Whisker plots.
+          # Drawn as dark blue dashed lines; updates as soon as boxes are ticked
+          # (after Apply & Calculate has been run at least once).
+          "Optional. Tick to draw UCL value(s) on the Box & Whisker plot (dark blue dashed line).",
+          checkboxGroupInput(
+            ns("ucl_lines"),
+            "",
+            choices = c(
+              "Students t UCL" = "Students t UCL",
+              "Lands HUCL" = "Lands HUCL",
+              "Zou UCL" = "Zou UCL",
+              "Tchebichef (Chebyshev) UCL" = "Tchebichef (Chebyshev) UCL"
+            ),
+            selected = character(0)
+          ),
+          br(),
+
+          tags$b("Data Review Panel: "),
+          withSpinner(dataTableOutput(ns("contents")))
+        ),
+
+        mainPanel(
+          span(textOutput(ns("title_out")), style = "font-weight:bold;font-size:20px;text-align: left"),
+          div(textOutput(ns("value")), style = "color:red;font-weight:bold;font-size:20px;text-align: left"),
+          # Notes on the data: skipped columns, values that could not be read,
+          # zero values that stop the log statistics, Land's H-UCL limit
+          uiOutput(ns("notes")),
+          fluidRow(
+            column(6, uiOutput(ns("column1"))),
+            column(6, uiOutput(ns("column2")))
+          ),
+          br(),
+          withSpinner(plotOutput(ns("qq_plot"), height = "1000px")),
+          uiOutput(ns("btn2")),
+          uiOutput(ns("click1"))
         )
-      }),
-
-      # Tabpanel 2: HELP AND INSTRUCTIONS
-      tabPanel(
-        "Instructions and Help",
-        withMathJax(includeMarkdown("Basic_Stats_IH.md"))
-      ),
-
-      # Tabpanel 3: WHICH UCL TO USE
-      tabPanel(
-        "Which UCL to Use?",
-        withMathJax(includeMarkdown("UCLInterpretation.md"))
       )
+    }),
+
+    # Tabpanel 2: HELP AND INSTRUCTIONS
+    nav_panel(
+      "Instructions and Help",
+      withMathJax(includeMarkdown("Basic_Stats_IH.md"))
+    ),
+
+    # Tabpanel 3: WHICH UCL TO USE
+    nav_panel(
+      "Which UCL to Use?",
+      withMathJax(includeMarkdown("UCLInterpretation.md"))
+    )
+  )
+}
+
+
+# One results table (a group from stat_groups) as HTML, for one analyte.
+#   row : the one-row results for the analyte
+stats_table_html <- function(row, group) {
+  stats <- stat_groups[[group]]
+  vals <- vapply(stats, function(s) as.character(row[[s]][1]), character(1))
+  vals[is.na(vals)] <- "NA"
+  sprintf(
+    '<table class="w3-table-all notranslate">
+    <tbody>
+    <tr><h4 style = "font-weight : bold;">%s : </h4></tr>
+    %s
+    </tbody></table><br/>',
+    htmltools::htmlEscape(group),
+    paste0(
+      sprintf('<tr><td style="width:250px;">%s</td><td>%s</td></tr>',
+              htmltools::htmlEscape(stats), htmltools::htmlEscape(vals)),
+      collapse = "\n"
     )
   )
 }
@@ -131,10 +164,6 @@ mod_basicstats_server <- function(id) {
   moduleServer(id, function(input, output, session) {
     values <- reactiveValues(df_data = NULL)
 
-    output$tabset_basicstatsSelected <- renderText({
-      input$tabset_basicstats
-    })
-
     # Set UCL Confidence Intervals based on slider value
     observeEvent(input$confidence, {
       values$conf <- input$confidence / 100
@@ -143,32 +172,50 @@ mod_basicstats_server <- function(id) {
 
     # Read in the uploaded data file
     observeEvent(input$file1, {
-      # Determine File Type and return emptyhanded if not valid for our purposes
-      FileType <- tolower(tools::file_ext(input$file1$datapath))
-      if (FileType != "ods" && FileType != "csv" && FileType != "xls" && FileType != "xlsx") {
+      # Clear the results of any earlier file, so old results are never shown
+      # next to the new file's column names
+      values$df_l <- NULL
+      values$sum_stats <- NULL
+      values$skipped <- NULL
+      values$org_data <- NULL
+
+      data <- tryCatch(read_data_file(input$file1$datapath), error = function(e) {
+        showNotification(paste("The file could not be read:", conditionMessage(e)), duration = 10, type = "error")
+        NULL
+      })
+      if (is.null(data)) {
         showNotification("Please upload a data file in xls, xlsx, csv or ods format.", duration = 10, type = "message")
         return()
       }
+      values$numeric_cols <- names(data)[vapply(data, looks_numeric, logical(1))]
+      values$org_data <- data
+    })
 
-      # Read in the data using the appropriate tool
-      ifelse(
-        FileType == "ods",
-        values$org_data <- read_ods(input$file1$datapath),
-        ifelse(
-          FileType == "csv",
-          values$org_data <- read_csv(input$file1$datapath),
-          ifelse(
-            FileType == "xls" || FileType == "xlsx",
-            values$org_data <- read_excel(input$file1$datapath),
-            showNotification("Please upload a data file in xls, xlsx, csv or ods format.", duration = 10, type = "message")
+    # Analyte column check boxes, shown once a file is loaded
+    output$columns_ui <- renderUI({
+      req(values$org_data)
+      all_cols <- names(values$org_data)
+      not_numeric <- setdiff(all_cols, values$numeric_cols)
+      tagList(
+        checkboxGroupInput(
+          session$ns("analytes"),
+          tags$b("Analyte columns (untick any column that is not an analyte):"),
+          choices = all_cols,
+          selected = values$numeric_cols
+        ),
+        if (length(not_numeric) > 0) {
+          p(
+            style = "font-size: 0.9em; color: #8a5300;",
+            "Not ticked because they do not look like results: ",
+            tags$b(paste(not_numeric, collapse = ", "))
           )
-        )
+        }
       )
     })
 
     # Draw the data table (list of analyte values)
     output$contents <- renderDataTable({
-      req(values$df_l)
+      req(values$df_l, input$state)
       datatable(
         values$df_l %>% filter(name == input$state),
         options = list(paging = FALSE, scrollY = "20vh"),
@@ -178,7 +225,7 @@ mod_basicstats_server <- function(id) {
 
     # Select whether to report for the current analyte or all analytes
     output$btn2 <- renderUI({
-      req(values$df_l)
+      req(values$sum_stats)
       radioButtons(
         session$ns("report"),
         h3(
@@ -194,7 +241,7 @@ mod_basicstats_server <- function(id) {
 
     # Button for generating the report
     output$click1 <- renderUI({
-      req(values$df_l)
+      req(values$sum_stats)
       downloadButton(
         session$ns("generate_report"),
         "Click to report"
@@ -205,315 +252,262 @@ mod_basicstats_server <- function(id) {
     output$generate_report <- downloadHandler(
       filename = "OpenUCL_Report_UCL.pdf",
       content = function(file) {
-        tempReport <- file.path(
-          tempdir(),
-          "UCLReportRev9.Rmd"
-        )
-        file.copy(
-          "UCLReportRev9.Rmd",
-          tempReport,
-          overwrite = TRUE
-        )
+        # Each report is made in its own new folder, so two people making a
+        # report at the same time never overwrite each other's files
+        report_dir <- tempfile("ucl_report_")
+        dir.create(report_dir)
+        tempReport <- file.path(report_dir, "UCLReportRev10.Rmd")
+        file.copy("UCLReportRev10.Rmd", tempReport, overwrite = TRUE)
+
         tmp <- split(values$sum_stats, values$sum_stats$name)
 
         # Choose one or many analytes
-        if (input$report == "current") {
-          names <- input$state
+        if (identical(input$report, "current")) {
+          report_names <- input$state
         } else {
-          names <- names(tmp)
+          report_names <- names(tmp)
         }
+        plots <- all_plots()
 
         # Details for printing
         params <- list(
           type = input$report,
-          data = tmp[names],
+          data = tmp[report_names],
           title = input$title,
           filename = input$file1$name,
           dropdown = input$state,
-          my_qqplot = values$my_qqplot[names],
-          my_qqplotlog = values$my_qqplotlog[names],
-          my_boxplot = values$my_boxplot[names],
-          my_hist = values$my_hist[names],
-          my_boxplotlog = values$my_boxplotlog[names],
-          my_histlog = values$my_histlog[names]
+          groups = stat_groups,
+          notes = lapply(setNames(report_names, report_names), analyte_notes),
+          my_qqplot = plots$qq[report_names],
+          my_qqplotlog = plots$qqlog[report_names],
+          my_boxplot = plots$box[report_names],
+          my_hist = plots$hist[report_names],
+          my_boxplotlog = plots$boxlog[report_names],
+          my_histlog = plots$histlog[report_names]
         )
 
-        rmarkdown::render(
-          tempReport,
-          output_file = file,
-          params = params,
-          envir = new.env(parent = globalenv())
+        tryCatch(
+          rmarkdown::render(
+            tempReport,
+            output_file = file,
+            intermediates_dir = report_dir,
+            params = params,
+            envir = new.env(parent = globalenv()),
+            quiet = TRUE
+          ),
+          error = function(e) {
+            showNotification(paste("The report could not be made:", conditionMessage(e)),
+                             duration = 15, type = "error")
+            stop(e)
+          }
         )
       }
     )
 
     # Calculate all the stats when the "apply and calculate" button is pressed
     observeEvent(input$go, {
-      if (is.null(input$file1)) {
+      if (is.null(input$file1) || is.null(values$org_data)) {
         showNotification("Please upload a data file in xls, xlsx, csv or ods format.", duration = 10, type = "message")
         return()
       }
 
-      # Determine File Type and return emptyhanded if not valid for our purposes - avoids ugly crashes if an unexpected file is selected
-      FileType <- tolower(tools::file_ext(input$file1$datapath))
-      if (FileType != "ods" && FileType != "csv" && FileType != "xls" && FileType != "xlsx") {
-        showNotification("That data file is not of a recognised type. Please upload a data file in xls, xlsx, csv or ods format.", duration = 10, type = "message")
+      cols <- intersect(input$analytes, names(values$org_data))
+      if (length(cols) == 0) {
+        showNotification("Please tick at least one analyte column.", duration = 10, type = "message")
         return()
       }
+      values$skipped <- setdiff(names(values$org_data), cols)
 
       # Convert values in accordance with the selected method for managing non detects
-      if (input$btn1 == "zero") {
-        values$df_data <- values$org_data %>% mutate(across(where(is.character), ~ as.numeric(replace(., grepl("<", .), 0))))
-      } else if (input$btn1 == "half") {
-        values$df_data <- values$org_data %>% mutate(across(where(is.character), ~ as.numeric(ifelse(grepl("<", .), parse_number(.) / 2, .))))
-      } else if (input$btn1 == "same") {
-        values$df_data <- values$org_data %>% mutate(across(where(is.character), parse_number))
-      }
+      org <- values$org_data[cols]
+      df_data <- org %>% mutate(across(everything(), ~ convert_nd(.x, input$btn1)))
+      values$df_data <- df_data
+
+      # Filled-in cells that could not be read as numbers (e.g. "ND"), per analyte
+      values$unreadable <- vapply(cols, function(cl) count_unreadable(org[[cl]], df_data[[cl]]), numeric(1))
 
       # Nominated guideline value (optional). Blank, zero or negative = not used.
       gv <- input$guideline
-      values$guideline <- if (is.null(gv) || is.na(gv) || gv <= 0) NA_real_ else gv
+      guideline <- if (is.null(gv) || is.na(gv) || gv <= 0) NA_real_ else gv
+      values$guideline <- guideline
 
       # Collate the data
-      values$df_l <- pivot_longer(values$df_data, cols = everything())
-      values$df_l <- values$df_l[complete.cases(values$df_l), ]
+      df_l <- pivot_longer(df_data, cols = everything())
+      df_l <- df_l[complete.cases(df_l), ]
+      if (nrow(df_l) == 0) {
+        showNotification("No numbers could be read from the ticked columns.", duration = 10, type = "error")
+        return()
+      }
+
+      conf <- values$conf
+      alpha <- values$alpha
 
       # Calculate statistical parameters
-      values$sum_stats <- values$df_l %>%
+      sum_stats <- df_l %>%
         group_by(name) %>%
         summarise(
           # DESCRIPTIVE STATS
-          n = sum(!is.na(value)),
+          n = n(),
           min = min(value),
           max = max(value),
           range = max - min,
-          mean = round(mean(value), 5),
-          gm = round((gm_mean(value)), 5),
+          mean = mean(value),
+          gm = safe_geomean(value),
           median = median(value),
           # QUARTILES (Q2 = median, Q4 = maximum)
-          `Q1 (25th percentile)` = round(unname(quantile(value, 0.25)), 5),
-          `Q2 (50th percentile)` = round(unname(quantile(value, 0.50)), 5),
-          `Q3 (75th percentile)` = round(unname(quantile(value, 0.75)), 5),
-          `Q4 (100th percentile)` = round(unname(quantile(value, 1.00)), 5),
-          `standard deviation (sd)` = round((sd(value)), 5),
-          `standard error of mean (sem)` = round((sd(value) / sqrt(n())), 5),
-          `coeficient of variation (cv)` = round((sd(value) / mean(value)), 5),
-          skewness = round((skewness(value)), 5),
-          # LOG TRANSFORMED STATS
-          `Log min` = round((min(log(value))), 5),
-          `Log max` = round((max(log(value))), 5),
-          `Log mean` = round((mean(log(value))), 5),
-          `Log sd` = round((sd(log(value))), 5),
-          # NORMALITY TESTS
-          `Shapiro-Wilks Value (raw)` = ifelse(range == 0, NA, round((shapiro.test(value)$statistic), 5)),
-          `Shapiro-Wilks p (raw)` = ifelse(range == 0, NA, round((shapiro.test(value)$p.value), 5)),
-          `Shapiro-Wilks Value (log)` = ifelse(range == 0, NA, round((shapiro.test(log(value))$statistic), 5)),
-          `Shapiro-Wilks p (log)` = ifelse(range == 0, NA, round((shapiro.test(log(value))$p.value), 5)),
+          `Q1 (25th percentile)` = unname(quantile(value, 0.25)),
+          `Q2 (50th percentile)` = unname(quantile(value, 0.50)),
+          `Q3 (75th percentile)` = unname(quantile(value, 0.75)),
+          `Q4 (100th percentile)` = unname(quantile(value, 1.00)),
+          `standard deviation (sd)` = sd(value),
+          `standard error of mean (sem)` = sd(value) / sqrt(n()),
+          `coefficient of variation (cv)` = sd(value) / mean(value),
+          skewness = if (n() >= 3 && range > 0) EnvStats::skewness(value) else NA_real_,
+          # LOG TRANSFORMED STATS (need every value above zero; NA otherwise,
+          # and a note on screen and in the report says why)
+          `Log min` = if (all(value > 0)) min(log(value)) else NA_real_,
+          `Log max` = if (all(value > 0)) max(log(value)) else NA_real_,
+          `Log mean` = if (all(value > 0)) mean(log(value)) else NA_real_,
+          `Log sd` = if (all(value > 0)) sd(log(value)) else NA_real_,
+          # NORMALITY TESTS (need 3 to 5000 values that are not all the same)
+          `Shapiro-Wilk Value (raw)` = sw_test(value, "statistic"),
+          `Shapiro-Wilk p (raw)` = sw_test(value, "p.value"),
+          `Shapiro-Wilk Value (log)` = if (all(value > 0)) sw_test(log(value), "statistic") else NA_real_,
+          `Shapiro-Wilk p (log)` = if (all(value > 0)) sw_test(log(value), "p.value") else NA_real_,
           # UPPER CONFIDENCE LIMITS
-          `Confidence Level (%)` = input$confidence,
-          `Students t UCL` = ifelse(range == 0, NA, round((tidy(t.test(value, conf.level = values$conf, alternative = "less"))$conf.high), 5)),
-          `Lands HUCL` = ifelse(range == 0, NA, Land_HUCL(value, values$conf)),
-          `Zou UCL` = ifelse(range == 0, NA, Zou_UCL(value, values$conf))
+          `Confidence Level (%)` = conf * 100,
+          `Students t UCL` = if (n() >= 2 && range > 0) t.test(value, conf.level = conf, alternative = "less")$conf.int[2] else NA_real_,
+          `Lands HUCL` = if (range > 0) unname(Land_HUCL(value, conf)) else NA_real_,
+          `Zou UCL` = if (range > 0) unname(Zou_UCL(value, conf)) else NA_real_
         ) %>%
 
         # Some additional mutated calculations
         mutate(
-          `Tchebichef (Chebyshev) UCL` = round((mean + (`standard error of mean (sem)` * (sqrt((1 / values$alpha) - 1)))), 5),
+          `Tchebichef (Chebyshev) UCL` = mean + (`standard error of mean (sem)` * (sqrt((1 / alpha) - 1))),
           # MISCELLANEOUS STATS
-          `CV High` = `coeficient of variation (cv)` > 1.0,
-          `Normality Raw Data` = ifelse(`Shapiro-Wilks p (raw)` <= 0.05, "FALSE", "TRUE"),
-          `Normality Log Data` = ifelse(`Shapiro-Wilks p (log)` <= 0.05, "FALSE", "TRUE"),
-          `Critical t (95%) 2 Sided` = round(((qt(1 - (0.05 / 2), n - 1))), 5),
-          `Margin of Error (MoE)` = round((`Critical t (95%) 2 Sided` * `standard error of mean (sem)`), 5),
+          `CV High` = `coefficient of variation (cv)` > 1.0,
+          `Normality Raw Data` = ifelse(`Shapiro-Wilk p (raw)` <= 0.05, "FALSE", "TRUE"),
+          `Normality Log Data` = ifelse(`Shapiro-Wilk p (log)` <= 0.05, "FALSE", "TRUE"),
+          `Critical t (95%) 2 Sided` = suppressWarnings(qt(1 - (0.05 / 2), n - 1)),
+          `Margin of Error (MoE)` = `Critical t (95%) 2 Sided` * `standard error of mean (sem)`,
           `z score (max value)` = (max - mean) / `standard deviation (sd)`,
-          `Max Probable Error (MPE%)` = round(((`Margin of Error (MoE)` / mean) * 100), 5),
+          `Max Probable Error (MPE%)` = (`Margin of Error (MoE)` / mean) * 100,
           `Relative Standard Deviation (%RSD)` = (100 * `standard deviation (sd)`) / abs(mean),
           # UCL SUPPORT DATA (only populated when a Nominated Guideline Value is entered)
-          `Nominated Guideline Value` = values$guideline,
-          `250% of Guideline` = values$guideline * 2.5,
+          `Nominated Guideline Value` = guideline,
+          `250% of Guideline` = guideline * 2.5,
           `250% Guideline vs Max` = case_when(
             is.na(`250% of Guideline`) ~ NA_character_,
             `250% of Guideline` > `Q4 (100th percentile)` ~ "OK",   # OK only if 250% of guideline exceeds Q4
             TRUE ~ "FAIL"
           ),
-          `50% of Guideline` = values$guideline * 0.5,
+          `50% of Guideline` = guideline * 0.5,
           `50% Guideline vs SD` = case_when(
             is.na(`50% of Guideline`) ~ NA_character_,
             `50% of Guideline` > `standard deviation (sd)` ~ "OK",  # OK only if 50% of guideline exceeds SD
             TRUE ~ "FAIL"
-          ),
-          empty_cell1 = "",
-          empty_cell2 = "",
-          empty_cell3 = ""
+          )
         ) %>%
 
-        # Rounding for presentation
-        mutate(across(where(is.numeric), round, 3))
+        # Rounding for presentation (3 decimal places; 4 significant figures below 1)
+        mutate(across(where(is.numeric), display_round)) %>%
 
-      # Show first analyte by default
-      values$show_stats <- values$sum_stats %>%
-        filter(name == input$state) %>%
-        select(-1)
+        # Land's H-UCL is not calculated for more than 200 values: say so
+        mutate(`Lands HUCL` = ifelse(n > 200, "not calculated for n > 200", as.character(`Lands HUCL`)))
+
+      # Values of zero or below, per analyte (they stop the log statistics)
+      values$nonpositive <- tapply(df_l$value <= 0, df_l$name, sum)
+      values$df_l <- df_l
+      values$sum_stats <- sum_stats
     })
 
-    # Change to the newly selected analyte when chosen from the drop down list
-    observeEvent(input$state, {
-      req(input$state, values$sum_stats)
-      values$show_stats <- values$sum_stats %>%
-        filter(name == input$state) %>%
-        select(-1)
+    # The results for the analyte chosen in the drop down list
+    show_stats <- reactive({
+      req(values$sum_stats, input$state)
+      values$sum_stats %>% filter(name == input$state)
+    })
+
+    # Notes for one analyte (text, one line each). Used on screen and in the report.
+    analyte_notes <- function(nm) {
+      notes <- character(0)
+      unread <- unname(values$unreadable[nm])
+      if (length(unread) == 1 && !is.na(unread) && unread > 0) {
+        notes <- c(notes, sprintf(
+          "%d value(s) could not be read as numbers (e.g. ND or other text) and were left out.", as.integer(unread)
+        ))
+      }
+      nonpos <- unname(values$nonpositive[nm])
+      if (length(nonpos) == 1 && !is.na(nonpos) && nonpos > 0) {
+        notes <- c(notes, sprintf(
+          paste("%d value(s) are zero or below (e.g. non-detects set to zero with \"Assume zero\").",
+                "Log transformed stats, the log normality test, the geometric mean (gm), Land's H-UCL and",
+                "Zou UCL need every value above zero, so they show as NA. The log plots leave those values out."),
+          as.integer(nonpos)
+        ))
+      }
+      row <- values$sum_stats[values$sum_stats$name == nm, , drop = FALSE]
+      if (nrow(row) == 1 && row$n > 200) {
+        notes <- c(notes, "Land's H-UCL is not calculated for more than 200 values.")
+      }
+      if (nrow(row) == 1 && row$n < 3) {
+        notes <- c(notes, "The Shapiro-Wilk normality tests and Land's H-UCL need at least 3 values, so they show as NA.")
+      }
+      notes
+    }
+
+    output$notes <- renderUI({
+      req(values$sum_stats, input$state)
+      notes <- analyte_notes(input$state)
+      if (length(values$skipped) > 0) {
+        notes <- c(sprintf("Columns not used (unticked): %s.", paste(values$skipped, collapse = ", ")), notes)
+      }
+      if (length(notes) == 0) {
+        return(NULL)
+      }
+      div(
+        style = "color: #8a5300; margin: 6px 0 10px 0;",
+        lapply(notes, function(nt) div(paste("Note:", nt)))
+      )
     })
 
     # Display output table for first column
-    output$column1 <- renderText({
-      req(values$sum_stats)
-      names <- names(values$show_stats)
-      values1 <- unlist(values$show_stats)
-
-      # DESCRIPTIVE STATS: n to median (values 1 - 7) and sd to skewness (12 - 15)
-      desc_rows <- c(1:7, 12:15)
-      text1 <- sprintf(
-        '<table class="w3-table-all notranslate">
-        <tbody>
-        <tr><h4 style = "font-weight : bold;">Descriptive Stats : </h4></tr>
-        %s
-        </tbody></table><br/>',
-        paste0(
-          sprintf(
-            '<tr><td style="width:250px;">%s</td><td>%s</td></tr>',
-            names[desc_rows],
-            values1[desc_rows]
-          ),
-          collapse = "\n"
-        )
-      )
-
-      # QUANTILES: Q1 - Q4 (values 8 - 11), their own group under Descriptive Stats
-      text1q <- sprintf(
-        '<table class="w3-table-all notranslate">
-        <tbody>
-        <tr><h4 style = "font-weight : bold;">Quantiles : </h4></tr>
-        %s
-        </tbody></table><br/>',
-        paste0(
-          sprintf(
-            '<tr><td style="width:250px;">%s</td><td>%s</td></tr>',
-            names[8:11],
-            values1[8:11]
-          ),
-          collapse = "\n"
-        )
-      )
-
-      # Set up values 16 - 19: LOG TRANSFORMED STATS
-      text2 <- sprintf(
-        '<table class="w3-table-all notranslate">
-        <tbody>
-        <tr><h4 style = "font-weight : bold;">Log transformed stats : </h4></tr>
-        %s
-        </tbody></table><br/>',
-        paste0(
-          sprintf(
-            '<tr><td style="width:250px;">%s</td><td>%s</td></tr>',
-            names[16:19],
-            values1[16:19]
-          ),
-          collapse = "\n"
-        )
-      )
-
-      HTML(paste0(text1, text1q, text2, collapse = "<br/>"))
+    output$column1 <- renderUI({
+      row <- show_stats()
+      req(nrow(row) == 1)
+      HTML(paste0(
+        stats_table_html(row, "Descriptive Stats"),
+        stats_table_html(row, "Quantiles"),
+        stats_table_html(row, "Log Transformed")
+      ))
     })
 
     # Structure for second column of results
-    output$column2 <- renderText({
-      req(values$sum_stats)
-      names <- names(values$show_stats)
-      values1 <- unlist(values$show_stats)
-
-      # NORMALITY TESTS (values 20 - 23), shown at the top of the second column
-      text0 <- sprintf(
-        '<table class="w3-table-all notranslate">
-        <tbody>
-        <tr><h4 style = "font-weight : bold;">Normality Tests : </h4></tr>
-        %s
-        </tbody></table><br/>',
-        paste0(
-          sprintf(
-            '<tr><td style="width:250px;">%s</td><td>%s</td></tr>',
-            names[20:23],
-            values1[20:23]
-          ),
-          collapse = "\n"
-        )
-      )
-
-      # Display UCLs
-      text1 <- sprintf(
-        '<table class="w3-table-all notranslate">
-        <tbody>
-        <tr><h4 style = "font-weight : bold;">UCLs : </h4></tr>
-        %s
-        </tbody></table><br/>',
-        paste0(
-          sprintf(
-            '<tr><td style="width:250px;">%s</td><td>%s</td></tr>',
-            names[24:28],
-            values1[24:28]
-          ),
-          collapse = "\n"
-        )
-      )
-
-      # Structure for MISCELLANEOUS STATS
-      text2 <- sprintf(
-        '<table class="w3-table-all notranslate">
-        <tbody>
-        <tr><h4 style = "font-weight : bold;">Other: </h4></tr>
-        %s
-        </tbody></table><br/>',
-        paste0(
-          sprintf(
-            '<tr><td style="width:250px;">%s</td><td>%s</td></tr>',
-            names[29:36],
-            values1[29:36]
-          ),
-          collapse = "\n"
-        )
-      )
-
-      # Structure for UCL SUPPORT DATA (values 37 - 41). Only shown when a
-      # Nominated Guideline Value has been entered.
-      text3 <- ""
-      if (!is.na(values1[37])) {
-        text3 <- sprintf(
-          '<table class="w3-table-all notranslate">
-          <tbody>
-          <tr><h4 style = "font-weight : bold;">UCL Support Data: </h4></tr>
-          %s
-          </tbody></table><br/>',
-          paste0(
-            sprintf(
-              '<tr><td style="width:250px;">%s</td><td>%s</td></tr>',
-              names[37:41],
-              values1[37:41]
-            ),
-            collapse = "\n"
-          )
-        )
-      }
-
-      HTML(paste0(text0, text1, text2, text3, collapse = "<br/>"))
+    output$column2 <- renderUI({
+      row <- show_stats()
+      req(nrow(row) == 1)
+      # UCL SUPPORT DATA is only shown when a Nominated Guideline Value has been entered
+      support <- if (!is.na(row$`Nominated Guideline Value`)) stats_table_html(row, "UCL Support Data") else ""
+      HTML(paste0(
+        stats_table_html(row, "Normality Tests"),
+        stats_table_html(row, "Upper Conf Limits"),
+        stats_table_html(row, "Other Results"),
+        support
+      ))
     })
 
-    # Analyte selection dropdown
+    # Analyte selection dropdown: the analytes with results once calculated,
+    # otherwise the ticked columns of the uploaded file
     output$dropdown1 <- renderUI({
-      if (is.null(input$file1)) {
-        val <- ""
+      if (!is.null(values$sum_stats)) {
+        val <- values$sum_stats$name
+      } else if (!is.null(values$org_data)) {
+        val <- intersect(input$analytes, names(values$org_data))
       } else {
-        val <- names(values$org_data)
+        val <- character(0)
       }
-      selectInput(session$ns("state"), "", val)
+      current <- isolate(input$state)
+      selectInput(session$ns("state"), "", val,
+                  selected = if (!is.null(current) && current %in% val) current else NULL)
     })
 
     output$value <- renderText({
@@ -521,97 +515,107 @@ mod_basicstats_server <- function(id) {
       input$state
     })
 
-    # Display the selected analyte
-    output$title <- renderText({
-      req(input$state, values$df_l)
+    # Display the report title above the results
+    output$title_out <- renderText({
+      req(input$state, values$sum_stats)
       input$title
     })
 
-    # Plots
-    output$qq_plot <- renderPlot({
-      req(input$state, values$df_l)
+    # Plots for every analyte. Built once each time the results, the guideline
+    # or the ticked UCL lines change (not every time a different analyte is
+    # picked), and used by both the screen and the PDF report.
+    all_plots <- reactive({
+      req(values$df_l)
       data <- split(values$df_l, values$df_l$name)
-
-      # Plot1
-      values$my_qqplot <- lapply(
-        data,
-        function(x) {
-          ggplot(x, mapping = aes(sample = value)) +
-            stat_qq_band(alpha = 0.5) +
-            stat_qq_line() +
-            stat_qq_point() +
-            theme_linedraw() +
-            labs(
-              title = "Q-Q Plot Raw Data", x = "Theoretical Quantiles", y = "Sample Quantiles"
-            )
-        }
-      )
-
-      # Plot2
-      values$my_qqplotlog <- lapply(data, function(x) {
-        ggplot(x, mapping = aes(sample = log(value))) +
-          stat_qq_band(alpha = 0.5) +
-          stat_qq_line() +
-          stat_qq_point() +
-          theme_linedraw() +
-          labs(title = "Q-Q Plot Log Data", x = "Theoretical Quantiles", y = "Sample Quantiles")
-      })
-
-      # Plot3 - Raincloud Box & Whisker plot (raw data), with optional guideline line
-      # and optional UCL lines (selected via the ucl_lines check boxes)
       gv <- values$guideline
       ucl_sel <- input$ucl_lines
+      sum_stats <- values$sum_stats
+
       # Selected UCL values for one analyte (NULL when none are ticked).
       # Shared by the raw and log Box & Whisker plots.
       get_ucl_vals <- function(nm) {
         ucl_vals <- NULL
-        if (length(ucl_sel) > 0 && !is.null(values$sum_stats)) {
-          stats_row <- values$sum_stats[values$sum_stats$name == nm, , drop = FALSE]
+        if (length(ucl_sel) > 0 && !is.null(sum_stats)) {
+          stats_row <- sum_stats[sum_stats$name == nm, , drop = FALSE]
           if (nrow(stats_row) == 1) {
-            ucl_vals <- vapply(ucl_sel, function(col) as.numeric(stats_row[[col]]), numeric(1))
+            # (Lands HUCL may hold text, e.g. "not calculated for n > 200": that line is skipped)
+            ucl_vals <- vapply(ucl_sel, function(col) suppressWarnings(as.numeric(stats_row[[col]])), numeric(1))
             names(ucl_vals) <- ucl_sel
           }
         }
         ucl_vals
       }
 
-      values$my_boxplot <- lapply(data, function(x) {
-        nm <- unique(x$name)
-        raincloud_box(x$value, nm, "Box & Whisker Plot", "Concentration", gv, get_ucl_vals(nm))
-      })
+      list(
+        # Plot1
+        qq = lapply(data, function(x) {
+          ggplot(x, mapping = aes(sample = value)) +
+            stat_qq_band(alpha = 0.5) +
+            stat_qq_line() +
+            stat_qq_point() +
+            theme_linedraw() +
+            labs(title = "Q-Q Plot Raw Data", x = "Theoretical Quantiles", y = "Sample Quantiles")
+        }),
 
-      # Plot4 - Histogram with density curve (raw data)
-      values$my_hist <- lapply(data, function(x) {
-        hist_density(x$value, "Histogram Plot", "Concentration")
-      })
+        # Plot2 (zero values cannot be log transformed and are dropped)
+        qqlog = lapply(data, function(x) {
+          x <- x %>% filter(value > 0)
+          ggplot(x, mapping = aes(sample = log(value))) +
+            stat_qq_band(alpha = 0.5) +
+            stat_qq_line() +
+            stat_qq_point() +
+            theme_linedraw() +
+            labs(title = "Q-Q Plot Log Data", x = "Theoretical Quantiles", y = "Sample Quantiles")
+        }),
 
-      # Plot5 - Raincloud Box & Whisker plot of the data on a log10 Y axis, with the
-      # same optional guideline and UCL lines as Plot3
-      # (zero values, e.g. non-detects set to zero, cannot go on a log axis and are dropped)
-      values$my_boxplotlog <- lapply(data, function(x) {
-        nm <- unique(x$name)
-        x <- x %>% filter(value > 0)
-        raincloud_box(x$value, nm, "Box & Whisker Plot Log Data", "Concentration (log scale)",
-                      gv, get_ucl_vals(nm), log_scale = TRUE)
-      })
+        # Plot3 - Raincloud Box & Whisker plot (raw data), with optional guideline line
+        # and optional UCL lines (selected via the ucl_lines check boxes)
+        box = lapply(data, function(x) {
+          nm <- unique(x$name)
+          raincloud_box(x$value, nm, "Box & Whisker Plot", "Concentration", gv, get_ucl_vals(nm))
+        }),
 
-      # Plot6 - Histogram with density curve (log transformed data)
-      # (zero values cannot be log transformed and are dropped)
-      values$my_histlog <- lapply(data, function(x) {
-        x <- x %>% filter(value > 0)
-        hist_density(log(x$value), "Histogram Plot Log Data", "Log Concentration")
-      })
+        # Plot4 - Histogram with density curve (raw data)
+        hist = lapply(data, function(x) {
+          hist_density(x$value, "Histogram Plot", "Concentration")
+        }),
+
+        # Plot5 - Raincloud Box & Whisker plot of the data on a log10 Y axis, with the
+        # same optional guideline and UCL lines as Plot3
+        # (zero values, e.g. non-detects set to zero, cannot go on a log axis and are dropped)
+        boxlog = lapply(data, function(x) {
+          nm <- unique(x$name)
+          x <- x %>% filter(value > 0)
+          raincloud_box(x$value, nm, "Box & Whisker Plot Log Data", "Concentration (log scale)",
+                        gv, get_ucl_vals(nm), log_scale = TRUE)
+        }),
+
+        # Plot6 - Histogram with density curve (log transformed data)
+        # (zero values cannot be log transformed and are dropped)
+        histlog = lapply(data, function(x) {
+          x <- x %>% filter(value > 0)
+          hist_density(log(x$value), "Histogram Plot Log Data", "Log Concentration")
+        })
+      )
+    })
+
+    # Plots
+    output$qq_plot <- renderPlot({
+      req(input$state)
+      plots <- all_plots()
+      req(input$state %in% names(plots$qq))
+      s <- input$state
 
       # Layout: left column = raw data plots, right column = log data plots
       #   Q-Q Plot Raw Data       | Q-Q Plot Log Data
       #   Box & Whisker Plot      | Box & Whisker Plot Log Data
       #   Histogram Plot          | Histogram Plot Log Data
       grid.arrange(
-        values$my_qqplot[[input$state]], values$my_qqplotlog[[input$state]],
-        values$my_boxplot[[input$state]], values$my_boxplotlog[[input$state]],
-        values$my_hist[[input$state]], values$my_histlog[[input$state]],
+        plots$qq[[s]], plots$qqlog[[s]],
+        plots$box[[s]], plots$boxlog[[s]],
+        plots$hist[[s]], plots$histlog[[s]],
         ncol = 2,
-        top = textGrob(paste0(" "))
+        top = textGrob(" ")
       )
     })
   })

@@ -1,5 +1,5 @@
 ---
-#title: "Open UCL Trend Report Rev9"
+#title: "Open UCL Trend Report Rev10"
 output:
   pdf_document:
     latex_engine: xelatex
@@ -17,11 +17,12 @@ params:
   plot_data: NA
   title: ''
   filename: ''
+  date_note: ''
 ---
-# Open UCL Trend Report Rev 9 (Open UCL Ver 8.11)
+# Open UCL Trend Report Rev 10 (Open UCL Ver 10.00)
 <p>&nbsp;</p>
 ```{r, warning=FALSE, message=FALSE, echo=FALSE, results="asis"}
-# Same look as UCLReportRev8.Rmd.
+# Same look as UCLReportRev10.Rmd.
 # Font: Arial when it is installed on the computer making the report (it comes
 # with macOS, Windows and Microsoft Office). Otherwise Liberation Sans or
 # TeX Gyre Heros, free look-alikes, and failing that the LaTeX default font.
@@ -40,9 +41,12 @@ tex_escape <- function(x) {
 cat("\\noindent\\textbf{Report Date \\& Time:} ", tex_escape(as.character(Sys.time())), " \\newline\n", sep = "")
 cat("\\textbf{Data File Name:} ", tex_escape(params$filename), " \\newline\n", sep = "")
 cat("\\textbf{Report Title:} ", tex_escape(params$title), "\n", sep = "")
+if (nzchar(params$date_note)) {
+  cat("\n\n\\noindent\\textbf{Note:} ", tex_escape(params$date_note), "\n", sep = "")
+}
 ```
 <p>&nbsp;</p>
-Open UCL is licensed under a Creative Commons Attribution-NonCommercial- ShareAlike 4.0 International License and is the work of **T. Chambers, A. Mikov and M. Salmon**. Under the license terms you are free to:
+Open UCL is licensed under a Creative Commons Attribution-NonCommercial- ShareAlike 4.0 International License and is the work of **T. Chambers, A. Mikov, M. Salmon and A. Bull**. Under the license terms you are free to:
 
 **Share** — copy and redistribute the material
 in any medium or format
@@ -65,7 +69,7 @@ build upon the material, you must distribute
 your contributions under the same license
 as the original.
 
-We encourage the reporting of bugs, issues, new ideas and contributions. If you want to report a bug, issue or have an idea to add to Open UCL you can email **openstatsonline@gmail.com**. Or if you are on github you can also use this link to post an issue on the Open UCL Repository.
+We encourage the reporting of bugs, issues, new ideas and contributions. If you want to report a bug, issue or have an idea to add to Open UCL you can email **openstatsonline@gmail.com**.
 
 \newpage
 ```{r, warning=FALSE, message=FALSE, echo=FALSE, results="asis"}
@@ -96,8 +100,8 @@ column_tex <- function(vals, g, label_w, value_w) {
 ktt <- params$KTT_data
 for (i in seq_len(nrow(ktt))) {
   row <- ktt[i, , drop = FALSE]
-  # Numbers to 2 decimal places, as before
-  vals <- lapply(row, function(v) if (is.numeric(v)) as.character(round(v, 2)) else as.character(v))
+  # Numbers to 2 decimal places, except p to 4 (so e.g. 0.049 is not shown as 0.05)
+  vals <- format_trend_values(row)
 
   # ID / analyte heading, then the three-column results table
   cat(sprintf("\n\\noindent{\\Large\\textbf{ID: %s \\quad Analyte: %s}}\n\n\\vspace{6pt}\n",

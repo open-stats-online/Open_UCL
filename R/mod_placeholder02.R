@@ -6,13 +6,11 @@
 # UI ----------------------------------------------------------------------
 mod_placeholder02_ui <- function(id) {
   ns <- NS(id)
-  fluidRow(
-    tabBox(
-      width = 12,
-      id = ns("tabset_placeholder02"),
-      tabPanel("Placeholder02", "Feature to be added"),
-      tabPanel("Instructions and Help", "No instructions yet")
-    )
+  # navset_card_tab() (bslib) replaces shinydashboard fluidRow(tabBox(...))
+  navset_card_tab(
+    id = ns("tabset_placeholder02"),
+    nav_panel("Placeholder02", "Feature to be added"),
+    nav_panel("Instructions and Help", "No instructions yet")
   )
 }
 

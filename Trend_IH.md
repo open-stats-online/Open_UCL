@@ -21,7 +21,7 @@ We also want to expand on this help page. Trend analysis is a deep rabbit hole a
 The Mann Kendall Test is quite particular on the data format it needs and especially the date.
 
 **Data file:**
-Must be comma separated value (csv). You can try an excel file but we have had varying levels of success due mostly to the way excel stores dates. We recommend a csv file so you can actually see the final data format.
+Must be comma separated value (csv). Excel and ODS files are not accepted, because of the way they store dates. Save the sheet as a csv file first. Dates must be dd/mm/yyyy; any row whose date cannot be read is left out and listed in a warning.
 
 **The Expected Layout:**
 First Row: Column headings MUST be as follows.
@@ -54,7 +54,6 @@ Example file layout
 |1/03/2014   |   |MW1 |   | 1456           | |4.1                  | 4.1             | 1.9           | 1.5             |
 |1/06/2014   |   |MW1 |   | 904            | | 2.2                 | 2.2             | 1.8           | 0.61            |
 
-</div>
 
 ## Interpreting the Results.
 The Mann Kendall Trend Test (sometimes called the M-K test) is used to analyze data collected over time for consistently increasing or decreasing trends (monotonic).
@@ -78,21 +77,22 @@ The Mann-Kendall Trend Test analyzes difference in signs of the difference betwe
 An interpretation of the results is provided using the MAROS: Decision support system for Optimising Monitoring Plans, J.J. Aziz, M. Ling,
 H.S. Rifai, C.J. Newell and J.R. Gonzales. Groundwater , 41(3): 355-367, 2003. The structure of this interpretation is shown below. 
 
-We have after review of Azizz et.al. decided to add to scenarios that are not covered by Azizz et.al These are highlighted and noted in the text below along with a "Catch All" STABLE group for those situations where all measurments are identical and below detection limit.
+We have after review of Aziz et.al. decided to add to scenarios that are not covered by Aziz et.al These are highlighted and noted in the text below along with a "Catch All" STABLE group for those situations where all measurments are identical and below detection limit.
 
 _As always, you should use your own judgement based on graphical interpretation as well as the numerical assessment before relying on any trend interpretation._
 
 Where S is the Mann-Kendall statistic, p is the p-value associated with S and CV is the coefficient of variation:
 
+n < 4                          ~ "TOO FEW RESULTS (n < 4)", the Mann-Kendall test is not run  
 S >  0 & p < 0.05              ~ "INCREASING",  
 S <  0 & p < 0.05              ~ "DECREASING",  
 S >  0 & p < 2*0.05            ~ "PROBABLY INCREASING",  
 S <  0 & p < 2*0.05            ~ "PROBABLY DECREASING",  
-S >  0 & p > 2*0.05            ~ "NO CLEAR TREND",  
-S <= 0 & p > 2*0.05 & cov >= 1 ~ "NO CLEAR TREND",  
-S <= 0 & p > 2*0.05 & cov < 1  ~ "STABLE",  
-S == 0 & p < 0.05              ~ "STABLE Case not coverd by Azziz et. al.",  
-S == 0 & p < 2*0.05            ~ "NO CLEAR TREND Case not coverd by Azziz et. al.",  
+S >  0 & p >= 2*0.05           ~ "NO CLEAR TREND",  
+S <= 0 & p >= 2*0.05 & cov >= 1 ~ "NO CLEAR TREND",  
+S <= 0 & p >= 2*0.05 & cov < 1  ~ "STABLE",  
+S == 0 & p < 0.05              ~ "STABLE Case not covered by Aziz et. al.",  
+S == 0 & p < 2*0.05            ~ "NO CLEAR TREND Case not covered by Aziz et. al.",  
 S == 0 & is.nan(p)             ~ "STABLE", Catches the situation where all measurements are identical   
 
 ### The Statistical Summary

@@ -1,14 +1,16 @@
 # OPEN UCL #############################################################
 # global.R
 #
-# This file is sourced once, automatically, before app.R (and before any
-# file in the R/ folder) whenever the app starts - both when run locally
-# with runApp()/Run App, and when deployed to shinyapps.io
+# This file is sourced once, by the source("global.R") line at the top of
+# app.R, whenever the app starts - both when run locally with runApp()/Run
+# App, and when deployed to shinyapps.io. (Shiny only loads global.R by
+# itself for ui.R/server.R apps, so app.R must keep that line.)
 #
 # It holds everything that is shared across every tab:
 #   1. The package library() calls
 #   2. Small helper / statistical functions used by more than one tab
-#   3. The sidebar license/attribution HTML block
+#   3. The groups of statistics shown on screen and in the PDF report
+#   4. The sidebar license/attribution HTML block
 #
 # You should not need to touch this file unless the new tab needs a new
 # package or a new shared helper function.
@@ -16,47 +18,135 @@
 # See README.md for the full file layout of the project.
 
 # LIBRARIES #############################################################
-library(shinydashboard)
+# (V10.00: PerformanceAnalytics, pander, tinytex and readr removed. readr
+#  comes with tidyverse; skewness now comes from EnvStats; tinytex is still
+#  installed because rmarkdown needs it.)
 library(shiny)
-library(dashboardthemes)
+library(bslib)  # theming and page layout (replaced shinydashboard + dashboardthemes in V8.12)
 library(readxl)
 library(readODS)
-library(tidyverse)
+library(tidyverse)  # includes dplyr, tidyr, readr, purrr, ggplot2, lubridate
 library(DT)
-library(PerformanceAnalytics)
-library(broom)
 library(EnvStats)
-library(readr)
-library(pander)
 library(qqplotr)
 library(gridExtra)
 library(grid)
 library(shinycssloaders)
 library(knitr)
 library(trend)
-library(lubridate)
 library(markdown)
-library(tinytex)
 library(ggrain)  # raincloud plots (requires ggplot2 >= 4.0.0)
 
 
 # SHARED HELPER FUNCTIONS ################################################
 
-# Geometric mean. Kept for legibility even though EnvStats can also do this.
-gm_mean <- function(a) {
-  prod(a)^(1 / length(a))
+# Read an uploaded data file (csv, xls, xlsx or ods). Returns NULL for any
+# other file type, so the caller can show a message instead of crashing.
+#   allowed : the file types this tab accepts
+read_data_file <- function(path, allowed = c("csv", "xls", "xlsx", "ods")) {
+  file_type <- tolower(tools::file_ext(path))
+  if (!file_type %in% allowed) {
+    return(NULL)
+  }
+  if (file_type == "csv") {
+    read_csv(path, show_col_types = FALSE)
+  } else if (file_type == "ods") {
+    read_ods(path)
+  } else {
+    read_excel(path)
+  }
+}
+
+# Does a column hold numbers? Number columns do. Text columns do when at
+# least half of their filled-in cells look like a result, e.g. "2.05",
+# "<0.5", "1,200", "2.1 J". Sample IDs such as "BH01", dates and text do not.
+looks_numeric <- function(x) {
+  if (is.numeric(x)) {
+    return(TRUE)
+  }
+  if (!is.character(x)) {
+    return(FALSE) # dates, logical (empty) columns etc.
+  }
+  x <- trimws(x[!is.na(x)])
+  x <- x[nzchar(x)]
+  if (length(x) == 0) {
+    return(FALSE)
+  }
+  result_like <- grepl("^<?\\s*[-+]?([0-9][0-9,]*\\.?[0-9]*|\\.[0-9]+)([eE][-+]?[0-9]+)?(\\s*\\S{1,3})?$", x)
+  mean(result_like) >= 0.5
+}
+
+# Convert one column of results to numbers, applying the chosen non-detect
+# treatment to values with a "<" sign:
+#   "zero" = 0, "half" = half the detection limit, "same" = the detection limit.
+# All three options read the numbers the same way (parse_number), so "1,200",
+# "2.1 J" and "0.5*" are read as 1200, 2.1 and 0.5 whichever option is chosen.
+# Cells that are not a number (e.g. "ND") become NA.
+convert_nd <- function(x, method = c("same", "half", "zero")) {
+  method <- match.arg(method)
+  if (inherits(x, c("Date", "POSIXt"))) {
+    return(rep(NA_real_, length(x))) # a date is not a result
+  }
+  if (is.numeric(x)) {
+    return(as.numeric(x))
+  }
+  x <- as.character(x)
+  nd <- !is.na(x) & grepl("<", x, fixed = TRUE)
+  v <- suppressWarnings(parse_number(x))
+  attr(v, "problems") <- NULL
+  if (method == "zero") v[nd] <- 0
+  if (method == "half") v[nd] <- v[nd] / 2
+  as.numeric(v)
+}
+
+# Number of filled-in cells that could not be read as a number
+# (original = the column as uploaded, converted = after convert_nd)
+count_unreadable <- function(original, converted) {
+  filled <- !is.na(original) & nzchar(trimws(as.character(original)))
+  sum(filled & is.na(converted))
+}
+
+# Geometric mean, using EnvStats::geoMean(). NA when any value is zero or
+# below (a geometric mean needs values above zero).
+safe_geomean <- function(a) {
+  if (length(a) == 0 || any(a <= 0)) {
+    return(NA_real_)
+  }
+  EnvStats::geoMean(a)
+}
+
+# Shapiro-Wilk normality test. part = "statistic" (the W value) or "p.value".
+# NA when the test cannot run: fewer than 3 or more than 5000 values, all
+# values the same, or values that are not finite.
+sw_test <- function(x, part) {
+  if (length(x) < 3 || length(x) > 5000 || any(!is.finite(x)) || diff(range(x)) == 0) {
+    return(NA_real_)
+  }
+  unname(shapiro.test(x)[[part]])
+}
+
+# Rounding for display: 3 decimal places, but values below 1 keep 4
+# significant figures so trace results (e.g. 0.00042) do not show as 0.
+display_round <- function(x) {
+  ifelse(is.na(x) | abs(x) >= 1, round(x, 3), signif(x, 4))
 }
 
 # Land's H-UCL. Used by the Basic Stats tab.
+# NA for fewer than 3 values (EnvStats needs at least 3) and not calculated
+# for more than 200 values (the screen and report say so). Any other failure
+# also gives NA rather than stopping the app.
 Land_HUCL <- function(value, conf) {
-  if (length(value) < 2 || n_distinct(value) < 2 || any(value <= 0) || length(value) > 200) {
+  if (length(value) < 3 || n_distinct(value) < 2 || any(value <= 0) || length(value) > 200) {
     return(NA)
   }
-  elnormAlt(
-    value,
-    method = "mvue", ci = TRUE, ci.type = "upper", ci.method = "land",
-    conf.level = conf, parkin.list = "normal.approx"
-  )$interval$limits["UCL"]
+  tryCatch(
+    elnormAlt(
+      value,
+      method = "mvue", ci = TRUE, ci.type = "upper", ci.method = "land",
+      conf.level = conf, parkin.list = "normal.approx"
+    )$interval$limits["UCL"],
+    error = function(e) NA
+  )
 }
 
 # Zou UCL. Used by the Basic Stats tab.
@@ -64,12 +154,54 @@ Zou_UCL <- function(value, conf) {
   if (length(value) < 2 || n_distinct(value) < 2 || any(value <= 0)) {
     return(NA)
   }
-  elnormAlt(
-    value,
-    method = "mvue", ci = TRUE, ci.type = "upper", ci.method = "zou",
-    conf.level = conf, parkin.list = "normal.approx"
-  )$interval$limits["UCL"]
+  tryCatch(
+    elnormAlt(
+      value,
+      method = "mvue", ci = TRUE, ci.type = "upper", ci.method = "zou",
+      conf.level = conf, parkin.list = "normal.approx"
+    )$interval$limits["UCL"],
+    error = function(e) NA
+  )
 }
+
+
+# Trend results for display: p to 4 decimal places, everything else to 2.
+# Used by the Trend Analysis tab and TrendReportRev10.Rmd (so it lives here,
+# where the report can see it).
+format_trend_values <- function(row) {
+  lapply(names(row), function(nm) {
+    v <- row[[nm]][1]
+    if (!is.numeric(v)) return(as.character(v))
+    if (is.na(v)) return("NA")
+    as.character(round(v, if (nm == "p") 4 else 2))
+  }) %>% setNames(names(row))
+}
+
+
+# STATISTICS GROUPS ######################################################
+# The results of the Basic Stats tab, by group, in display order. Used by
+# both the screen tables (mod_basicstats.R) and the PDF report
+# (UCLReportRev10.Rmd), so a statistic only has to be added in one place.
+# Names must match the column names made in mod_basicstats.R.
+stat_groups <- list(
+  "Descriptive Stats" = c("n", "min", "max", "range", "mean", "gm", "median",
+                          "standard deviation (sd)", "standard error of mean (sem)",
+                          "coefficient of variation (cv)", "skewness"),
+  "Quantiles"         = c("Q1 (25th percentile)", "Q2 (50th percentile)",
+                          "Q3 (75th percentile)", "Q4 (100th percentile)"),
+  "Log Transformed"   = c("Log min", "Log max", "Log mean", "Log sd"),
+  "Normality Tests"   = c("Shapiro-Wilk Value (raw)", "Shapiro-Wilk p (raw)",
+                          "Shapiro-Wilk Value (log)", "Shapiro-Wilk p (log)"),
+  "Upper Conf Limits" = c("Confidence Level (%)", "Students t UCL", "Lands HUCL",
+                          "Zou UCL", "Tchebichef (Chebyshev) UCL"),
+  "Other Results"     = c("CV High", "Normality Raw Data", "Normality Log Data",
+                          "Critical t (95%) 2 Sided", "Margin of Error (MoE)",
+                          "z score (max value)", "Max Probable Error (MPE%)",
+                          "Relative Standard Deviation (%RSD)"),
+  "UCL Support Data"  = c("Nominated Guideline Value", "250% of Guideline",
+                          "250% Guideline vs Max", "50% of Guideline",
+                          "50% Guideline vs SD")
+)
 
 
 # Raincloud Box & Whisker plot. Used by the Basic Stats tab.
@@ -275,7 +407,7 @@ hist_density <- function(y, title, xlab) {
 #
 # Other fonts at https://fontawesome.com/icons?d=gallery&q=beta
 
-sidebar_license_html <- HTML('<p style="font-size:11px; margin-left:15px;">
+sidebar_license_html <- HTML('<p style="font-size:11px;">
      <br>
      <a rel="license" href="http://creativecommons.org/licenses/by-nc-sa/4.0/"><img alt="Creative Commons License" style="border-width:0" src="https://i.creativecommons.org/l/by-nc-sa/4.0/88x31.png" /></a><br />
      <br>
@@ -283,13 +415,13 @@ sidebar_license_html <- HTML('<p style="font-size:11px; margin-left:15px;">
      for your own purposes, private or<br>
      commercial, without constraint.<br>
      <br>
-     The underlying code is publically available<br>
+     The underlying code is publicly available<br>
      and this work is considered by the Authors <br>
-     to be Open Source [LINK].<br>
+     to be Open Source.<br>
      The underlying code is, however, licensed<br>
      under a Creative Commons<br>
      Attribution-NonCommercial-<br>
-     ShareAlike 4.0 International License.</a><br>
+     ShareAlike 4.0 International License.<br>
      <br>
      Under the license terms you are free to:<br>
      <br>
@@ -336,5 +468,5 @@ sidebar_license_html <- HTML('<p style="font-size:11px; margin-left:15px;">
      T. Chambers, A.Mikov, M. Salmon<br>
      A. Bull<br>
      <br>
-     Version 8.11 Bitter Comedy<br>
+     Version 10.00 Major Tom<br>
      </p>')

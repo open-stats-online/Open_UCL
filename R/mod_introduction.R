@@ -7,9 +7,8 @@
 # UI ----------------------------------------------------------------------
 mod_introduction_ui <- function(id) {
   ns <- NS(id)
-  tabPanel(
-    "Instructions and Help",
-    includeMarkdown("Introduction.md")
+  card(
+    card_body(includeMarkdown("Introduction.md"))
   )
 }
 

@@ -1,5 +1,5 @@
 ---
-#title: "Open UCL UCL Report Rev9"
+#title: "Open UCL UCL Report Rev10"
 output:
   pdf_document:
     latex_engine: xelatex
@@ -17,6 +17,8 @@ params:
   title: ''
   filename: ''
   dropdown: ''
+  groups: NA
+  notes: NA
   my_qqplot: NA
   my_qqplotlog: NA
   my_boxplot: NA
@@ -24,7 +26,7 @@ params:
   my_boxplotlog: NA
   my_histlog: NA
 ---
-# Open UCL Report Rev9 (Open UCL Ver 8.11)
+# Open UCL Report Rev10 (Open UCL Ver 10.00)
 <p>&nbsp;</p>
 ```{r, warning=FALSE, message=FALSE, echo=FALSE, results="asis"}
 # Font: Arial when it is installed on the computer making the report (it comes
@@ -50,7 +52,7 @@ cat("\\textbf{Report Title:} ", tex_escape(params$title), "\n", sep = "")
 Open UCL is licensed under a Creative
 Commons Attribution-NonCommercial-
 ShareAlike 4.0 International License and is
-the work of **T. Chambers, A. Mikov and M. Salmon**.
+the work of **T. Chambers, A. Mikov, M. Salmon and A. Bull**.
 Under the license terms you are free to:
 
 **Share** — copy and redistribute the material
@@ -78,10 +80,7 @@ We encourage the reporting of bugs,
 issues, new ideas and contributions. If
 you want to report a bug, issue or have
 an idea to add to Open UCL you can email
-**openstatsonline@gmail.com**. Or if you
-are on github you can also use this link
-**<link to be inserted>** to post an
-issue on the Open UCL Repository.
+**openstatsonline@gmail.com**.
 
 
 \newpage
@@ -91,25 +90,10 @@ issue on the Open UCL Repository.
 #   2 = Log Transformed + Normality Tests + Upper Conf Limits
 #   3 = Other Results + UCL Support Data (support data only when a
 #       Nominated Guideline Value was entered)
-groups <- list(
-  "Descriptive Stats" = c("n", "min", "max", "range", "mean", "gm", "median",
-                          "standard deviation (sd)", "standard error of mean (sem)",
-                          "coeficient of variation (cv)", "skewness"),
-  "Quantiles"         = c("Q1 (25th percentile)", "Q2 (50th percentile)",
-                          "Q3 (75th percentile)", "Q4 (100th percentile)"),
-  "Log Transformed"   = c("Log min", "Log max", "Log mean", "Log sd"),
-  "Normality Tests"   = c("Shapiro-Wilks Value (raw)", "Shapiro-Wilks p (raw)",
-                          "Shapiro-Wilks Value (log)", "Shapiro-Wilks p (log)"),
-  "Upper Conf Limits" = c("Confidence Level (%)", "Students t UCL", "Lands HUCL",
-                          "Zou UCL", "Tchebichef (Chebyshev) UCL"),
-  "Other Results"     = c("CV High", "Normality Raw Data", "Normality Log Data",
-                          "Critical t (95%) 2 Sided", "Margin of Error (MoE)",
-                          "z score (max value)", "Max Probable Error (MPE%)",
-                          "Relative Standard Deviation (%RSD)"),
-  "UCL Support Data"  = c("Nominated Guideline Value", "250% of Guideline",
-                          "250% Guideline vs Max", "50% of Guideline",
-                          "50% Guideline vs SD")
-)
+# The groups of statistics, as shown on screen (stat_groups in global.R,
+# passed in by the app so the screen and the report always match)
+groups <- params$groups
+
 # Font for the text in the plots (the page text font is set in the header above)
 report_font <- "Arial"
 
@@ -148,6 +132,12 @@ for (i in names(params$data)) {
 
   # Analyte heading, then the three-column results table
   cat(sprintf("\n\\noindent{\\Large\\textbf{%s}}\n\n\\vspace{6pt}\n", tex_escape(tmp$value[match("name", tmp$Characteristic)])))
+
+  # Notes for this analyte (values left out, zero values, Land's H-UCL limit)
+  notes <- params$notes[[i]]
+  if (length(notes) > 0) {
+    cat("\n\\noindent{\\footnotesize ", paste0("Note: ", tex_escape(notes), collapse = " \\newline "), "}\n\n\\vspace{4pt}\n", sep = "")
+  }
   cat("\n\\begingroup\\footnotesize\\setlength{\\tabcolsep}{3pt}\\renewcommand{\\arraystretch}{1.1}\n\\noindent")
   cat(column_tex(tmp, cols[[1]]), sep = "\n")
   cat("\\hfill\n")
@@ -158,7 +148,9 @@ for (i in names(params$data)) {
 
   # Left column = raw data plots, right column = log data plots.
   # The plots fill the rest of the page.
-  plot_height <- 6.2   # inches
+  # (made shorter when there are notes above the table, so the page never overflows)
+  note_lines <- if (length(notes) > 0) sum(ceiling(nchar(notes) / 140)) else 0
+  plot_height <- round(6.2 - 0.17 * note_lines - if (note_lines > 0) 0.1 else 0, 2)   # inches
   plot_file <- knitr::fig_path(paste0("-plots-", match(i, names(params$data)), ".pdf"))
   dir.create(dirname(plot_file), recursive = TRUE, showWarnings = FALSE)
   plot_grob <- arrangeGrob(params$my_qqplot[[i]], params$my_qqplotlog[[i]],

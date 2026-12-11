@@ -16,9 +16,9 @@ There are a wide range of formulae for calculating confidence limits, including 
 2. Lognormal data distribution (Lands H, and for large data sets, Zou), and
 3. Neither Normal nor Lognormal distribution (Chebychev, which does not assume any underlying data distribution).
 
-A statistical comparison of the data distribution to a normal distribution is made by Open UCL using the Shapiro-Wilks method. This gives two values, a Shapiro-Wilks Value, and a Shapiro-Wilks p-value. Where the p-value is greater than 0.05, the data is said to meet a normal distribution with 95% confidence. These values are listed for the data set in the output as the *Shapiro-Wilks Value (raw)* and *Shapiro-Wilks p (raw)* respectively.
+A statistical comparison of the data distribution to a normal distribution is made by Open UCL using the Shapiro-Wilk method. This gives two values, a Shapiro-Wilk Value, and a Shapiro-Wilk p-value. Where the p-value is greater than 0.05, the data is said to meet a normal distribution with 95% confidence. These values are listed for the data set in the output as the *Shapiro-Wilk Value (raw)* and *Shapiro-Wilk p (raw)* respectively.
 
-In order to determine whether or not a data set has a lognormal distribution, Open UCL log transforms the data and runs the Shapiro-Wilks test on the transformed data. In this case, if the Shapiro-Wilks p-value is greater than 0.05, the data is said to be a lognormal distribution with greater than 95% confidence. The Shapiro-Wilks calculation values are listed for the data set in the output as the *Shapiro-Wilks Value (log)* and *Shapiro-Wilks p (log)* respectively.
+In order to determine whether or not a data set has a lognormal distribution, Open UCL log transforms the data and runs the Shapiro-Wilk test on the transformed data. In this case, if the Shapiro-Wilk p-value is greater than 0.05, the data is said to be a lognormal distribution with greater than 95% confidence. The Shapiro-Wilk calculation values are listed for the data set in the output as the *Shapiro-Wilk Value (log)* and *Shapiro-Wilk p (log)* respectively.
 
 To save having to remember this, there are two outputs listed by Open UCL; *Normality Raw Data* and *Normality Log Data*. These items are shown as *TRUE* if the relevant p-value exceeds 0.05, and *FALSE* otherwise.
 
@@ -40,9 +40,9 @@ The further the data deviates from the ideal line, the worse the fit to that dis
 
 It is common for data points at the extreme ends to lie some distance from the line, and this does not necessarily invalidate an otherwise good fit.
 
-The Open UCL output includes a QQ plot for the raw data, and one for the log transformed data. This corresponds directly to the two versions of the Shapiro-Wilks assessment provided in the tabulated data.
+The Open UCL output includes a QQ plot for the raw data, and one for the log transformed data. This corresponds directly to the two versions of the Shapiro-Wilk assessment provided in the tabulated data.
 
-We strongly recommend cross checking the QQ plot results against the Shapiro-Wilks numerical indicators of distribution before relying on a particular interpretation.
+We strongly recommend cross checking the QQ plot results against the Shapiro-Wilk numerical indicators of distribution before relying on a particular interpretation.
 
 ## Introduction to the Open UCL Box and Whisker Plot
 

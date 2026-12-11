@@ -1,7 +1,15 @@
 # Open UCL
-**Open UCL is now up to version 8.11 so we can hardly call it a Beta any more but there are still few bugs and some things may not work perfectly however as far as we know the calculations are correct. This version has some new tricks. See below for a summary**
+**Open UCL is now up to version 10.00. See below for a summary**
 
-The App code has been split up into modules with each tab having its own module. This was introduced to reduce the app code complexity.
+New in version 10.00:
+- Some colour and design changes
+- Basic Stats: after loading a file you can untick any column that is not an analyte (for example a sample ID column). Columns that do not look like results start unticked, and the columns not used are listed. This was required as headers with names like BH01 were read as two columns.
+- Notes under the analyte name say when values could not be read (e.g. ND), when zero values stop the log statistics, and when Land's H-UCL is not calculated (more than 200 values).
+- The three non-detect options now read numbers the same way, small values keep 4 significant figures, and analytes with only 1 or 2 values no longer stop the calculation.
+- Trend Analysis: CSV files only, with a warning for any date that cannot be read; trend results need at least 4 results; p values are shown to 4 decimal places.
+
+Other recent changes
+- The App code has been split up into modules with each tab having its own module. This was introduced to reduce the app code complexity.
 - Some additional descriptive data has been included in the output. Quantile values are now listed and it is planned to use these value in later functions.
 - Some additional plots have been added and there are some changes to the box a whisker plots.
 - Once you have loaded a data set you have the option of telling open UCL a guideline value to place on the plots.
@@ -12,9 +20,6 @@ The App code has been split up into modules with each tab having its own module.
 The older versions are available using the links below or on GitHUB but they will no longer be developed. The PDF reporting had bugs and did not work all the time.
 
 https://openstatsonline.shinyapps.io/Open_UCL_V503/
-
-https://openstatsonline.shinyapps.io/Open_UCL_V5_05/
-
 
 
 ## 1 Overview
